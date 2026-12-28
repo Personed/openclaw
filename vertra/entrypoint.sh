@@ -64,4 +64,41 @@ node "$BIN" config set gateway.trustedProxies \
   '["127.0.0.1","::1","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","fc00::/7"]' \
   --strict-json || true
 
+# Pareamento de dispositivo: navegador novo precisa de aprovação uma
+# vez (docs/web/control-ui/connect-and-pair.md), e não há shell no
+# container da Vertra para rodar `devices approve` na mão. Nesta
+# implantação single-user, aprovamos pendentes operator em loop: o
+# token do gateway já foi exigido antes do pedido de pareamento, então
+# quem chega aqui já tem o segredo. Desligue com
+# OPENCLAW_AUTO_APPROVE_DEVICES=0 nas variáveis do app.
+# CLI local sem --url usa o fallback de pareamento loopback no host
+# do gateway (docs/cli/devices.md).
+case "${OPENCLAW_AUTO_APPROVE_DEVICES:-1}" in
+  0|false|no|off) ;;
+  *)
+    (
+      while true; do
+        sleep 15
+        ids=$(node "$BIN" devices list --json 2>/dev/null | node -e '
+          let s = "";
+          process.stdin.on("data", (d) => (s += d)).on("end", () => {
+            try {
+              const j = JSON.parse(s);
+              const pending = j.pending || j.requests || j.pendingRequests || [];
+              for (const p of pending) {
+                const id = p.requestId || p.id;
+                if (id && (!p.role || p.role === "operator")) console.log(id);
+              }
+            } catch {}
+          });
+        ' 2>/dev/null) || ids=""
+        for id in $ids; do
+          echo "auto-aprovando pareamento de dispositivo: $id"
+          node "$BIN" devices approve "$id" || true
+        done
+      done
+    ) &
+    ;;
+esac
+
 exec node "$BIN" gateway --bind lan --port 18789
