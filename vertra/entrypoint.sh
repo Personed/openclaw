@@ -53,4 +53,15 @@ if [ -n "${OPENCLAW_PUBLIC_ORIGIN:-}" ]; then
     --strict-json || true
 fi
 
+# Proxy da Vertra: sem gateway.trustedProxies, toda requisição com
+# headers X-Forwarded-* é recusada com proxy_attribution_required
+# (docs/gateway/trusted-proxy-auth.md da main: string[] de IPs/CIDRs).
+# O IP interno do proxy da Vertra é privado e desconhecido, então
+# confiamos só nas faixas privadas/loopback/CGNAT/ULA — nunca
+# 0.0.0.0/0. O container só é alcançável pelo proxy da Vertra e a
+# autenticação continua sendo o token do gateway.
+node "$BIN" config set gateway.trustedProxies \
+  '["127.0.0.1","::1","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","fc00::/7"]' \
+  --strict-json || true
+
 exec node "$BIN" gateway --bind lan --port 18789
