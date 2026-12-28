@@ -26,6 +26,20 @@ mkdir -p /app/.openclaw/workspace /app/.openclaw-auth-profile-secrets || {
 }
 chmod 700 /app/.openclaw /app/.openclaw-auth-profile-secrets 2>/dev/null || true
 
+# Login do GitHub CLI persistente: HOME=/home/node é efêmero, então
+# GH_CONFIG_DIR e GIT_CONFIG_GLOBAL (definidos no Dockerfile) apontam
+# para /app/.openclaw. Sem isso, o `gh auth login` feito pela Control
+# UI sumiria no restart. Para exec de agente com conta gerenciada, o
+# próprio OpenClaw sobrescreve GH_CONFIG_DIR por processo
+# (docs/gateway/config-tools/github-identity.md); o login nativo do
+# host usa este diretório.
+export GH_CONFIG_DIR="${GH_CONFIG_DIR:-/app/.openclaw/gh}"
+export GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL:-/app/.openclaw/gitconfig}"
+mkdir -p "$GH_CONFIG_DIR"
+chmod 700 "$GH_CONFIG_DIR" 2>/dev/null || true
+touch "$GIT_CONFIG_GLOBAL" 2>/dev/null || true
+chmod 600 "$GIT_CONFIG_GLOBAL" 2>/dev/null || true
+
 # Onboarding headless só na primeira vez (config ainda não existe).
 # --secret-input-mode ref: a config guarda referência às variáveis de
 # ambiente, nunca a chave/token em texto puro.
