@@ -1,17 +1,32 @@
 # Camada Vertra do fork Personed/openclaw (branch `vertra`).
-# A imagem real é buildada no GitHub Actions a partir da branch `main`
-# (upstream puro, Dockerfile oficial com OPENCLAW_INSTALL_BROWSER=1) e
-# publicada em ghcr.io/personed/openclaw. Aqui só adaptamos o runtime
-# para a Vertra: estado persistente em /app/.openclaw e gateway na 18789.
-# O builder da Vertra tem 4 GB; o build do fonte pede 6 GB+, por isso
-# nada é compilado neste Dockerfile.
-FROM ghcr.io/personed/openclaw:vertra
+#
+# Sem workflow próprio: a imagem base é a oficial do OpenClaw, pinada
+# numa tag estável com Chromium (`-browser`). Atualizar = bump desta
+# tag (ver vertra/README.md). Nada é compilado aqui: o build do fonte
+# pede 6 GB+ e o builder da Vertra trava em 4 GB.
+#
+# A Vertra monta o disco persistente por cima de /app em runtime, e o
+# código da imagem oficial mora justamente em /app. Por isso o código
+# é copiado para /opt/openclaw no build e o estado vive em
+# /app/.openclaw (persistente). Sem VOLUME/HEALTHCHECK/--platform:
+# a Vertra recusa essas instruções.
+FROM ghcr.io/openclaw/openclaw:2026.12.21-browser
 
-ENV OPENCLAW_STATE_DIR=/app/.openclaw \
-    OPENCLAW_CONFIG_PATH=/app/.openclaw/openclaw.json \
-    OPENCLAW_GATEWAY_PORT=18789
+USER root
+RUN mkdir -p /opt/openclaw && cp -a /app/. /opt/openclaw/ && chmod -R a+rX /opt/openclaw
 
 COPY vertra/entrypoint.sh /usr/local/bin/vertra-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/vertra-entrypoint.sh
 
+ENV HOME=/home/node \
+    OPENCLAW_HOME=/app \
+    OPENCLAW_STATE_DIR=/app/.openclaw \
+    OPENCLAW_CONFIG_DIR=/app/.openclaw \
+    OPENCLAW_CONFIG_PATH=/app/.openclaw/openclaw.json \
+    OPENCLAW_WORKSPACE_DIR=/app/.openclaw/workspace \
+    OPENCLAW_AUTH_PROFILE_SECRET_DIR=/app/.openclaw-auth-profile-secrets \
+    OPENCLAW_GATEWAY_PORT=18789
+
+WORKDIR /opt/openclaw
 EXPOSE 18789
-ENTRYPOINT ["/bin/sh", "/usr/local/bin/vertra-entrypoint.sh"]
+ENTRYPOINT ["tini", "-s", "--", "/bin/sh", "/usr/local/bin/vertra-entrypoint.sh"]
